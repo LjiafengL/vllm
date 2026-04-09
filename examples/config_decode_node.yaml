@@ -1,0 +1,32 @@
+# Example configuration for DECODE-only node
+
+server:
+  host: "0.0.0.0"
+  port: 8002
+  workers: 1
+
+node_role: "decode"
+
+model: "meta-llama/Llama-2-70b-hf"
+tensor_parallel_size: 4
+dtype: "fp16"
+
+decode:
+  nodes:
+    - node_id: "decode-1"
+      ip: "192.168.1.20"
+      port: 8002
+      npu_devices: [0, 1, 2, 3]
+      max_concurrent_reqs: 512
+      max_batch_size: 128
+
+kv_transfer:
+  backend: "hccp"
+  async_transfer: true
+  hccp:
+    group_size: 8
+    buffer_size_gb: 64
+
+session:
+  backend: "memory"
+  ttl_seconds: 3600

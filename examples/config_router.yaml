@@ -1,0 +1,56 @@
+# Example configuration for ROUTER mode
+# This node only routes requests to prefill/decode nodes
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 4
+
+node_role: "router"
+
+# Remote prefill nodes
+prefill:
+  nodes:
+    - node_id: "prefill-1"
+      ip: "192.168.1.10"
+      port: 8001
+      npu_devices: [0, 1, 2, 3]
+      max_kv_cache_gb: 128
+    - node_id: "prefill-2"
+      ip: "192.168.1.11"
+      port: 8001
+      npu_devices: [0, 1, 2, 3]
+      max_kv_cache_gb: 128
+
+# Remote decode nodes
+decode:
+  nodes:
+    - node_id: "decode-1"
+      ip: "192.168.1.20"
+      port: 8002
+      npu_devices: [0, 1, 2, 3]
+      max_concurrent_reqs: 512
+    - node_id: "decode-2"
+      ip: "192.168.1.21"
+      port: 8002
+      npu_devices: [0, 1, 2, 3]
+      max_concurrent_reqs: 512
+    - node_id: "decode-3"
+      ip: "192.168.1.22"
+      port: 8002
+      npu_devices: [0, 1, 2, 3]
+      max_concurrent_reqs: 512
+
+# Use Redis for session persistence across multiple router instances
+session:
+  backend: "redis"
+  ttl_seconds: 3600
+  redis:
+    host: "redis-cluster.example.com"
+    port: 6379
+    db: 0
+
+routing:
+  strategy: "least_load"
+  health_check_interval: 5
+  enable_sticky_session: true

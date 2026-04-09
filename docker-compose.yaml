@@ -1,0 +1,87 @@
+version: '3.8'
+
+services:
+  # Redis for session persistence
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+
+  # Router node
+  router:
+    build: .
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./examples/config_router.yaml:/app/config.yaml
+      - ./models:/models
+    command: ["python", "-m", "vllm_ascend_disagg.api.router", "/app/config.yaml"]
+    environment:
+      - PYTHONUNBUFFERED=1
+    depends_on:
+      - redis
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 0  # Router doesn't need NPU
+
+  # Prefill node 1
+  prefill-1:
+    build: .
+    volumes:
+      - ./examples/config_prefill_node.yaml:/app/config.yaml
+      - ./models:/models
+    command: ["python", "-m", "vllm_ascend_disagg.api.router", "/app/config.yaml"]
+    environment:
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 4
+    shm_size: '16gb'
+
+  # Decode node 1
+  decode-1:
+    build: .
+    volumes:
+      - ./examples/config_decode_node.yaml:/app/config.yaml
+      - ./models:/models
+    command: ["python", "-m", "vllm_ascend_disagg.api.router", "/app/config.yaml"]
+    environment:
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 4
+    shm_size: '16gb'
+
+  # Decode node 2 (optional, for scaling)
+  decode-2:
+    build: .
+    volumes:
+      - ./examples/config_decode_node.yaml:/app/config.yaml
+      - ./models:/models
+    command: ["python", "-m", "vllm_ascend_disagg.api.router", "/app/config.yaml"]
+    environment:
+      - PYTHONUNBUFFERED=1
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 4
+    shm_size: '16gb'
+    profiles:
+      - scale
+
+volumes:
+  redis_data:

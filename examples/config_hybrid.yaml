@@ -1,0 +1,65 @@
+# Example configuration for HYBRID mode (single node testing)
+# This runs both prefill and decode on the same machine
+
+server:
+  host: "0.0.0.0"
+  port: 8000
+  workers: 1
+
+node_role: "hybrid"
+
+model: "meta-llama/Llama-2-7b-hf"
+tensor_parallel_size: 1
+pipeline_parallel_size: 1
+dtype: "auto"
+trust_remote_code: false
+
+# Prefill node configuration
+prefill:
+  nodes:
+    - node_id: "prefill-0"
+      ip: "127.0.0.1"
+      port: 8001
+      npu_devices: [0, 1]  # Use NPU 0 and 1 for prefill
+      max_kv_cache_gb: 64
+      max_batch_size: 32
+      max_num_batched_tokens: 4096
+
+# Decode node configuration
+decode:
+  nodes:
+    - node_id: "decode-0"
+      ip: "127.0.0.1"
+      port: 8002
+      npu_devices: [2, 3]  # Use NPU 2 and 3 for decode
+      max_concurrent_reqs: 256
+      max_batch_size: 64
+
+# KV Cache transfer configuration
+kv_transfer:
+  backend: "hccp"  # HCCP for Ascend NPU
+  async_transfer: true
+  priority: 0
+  enable_quantization: true
+  quant_bits: 8
+  hccp:
+    group_size: 4
+    buffer_size_gb: 32
+  rdma:
+    device: "mlx5_0"
+    gid_index: 3
+
+# Session management
+session:
+  backend: "memory"  # Use "redis" or "etcd" for production
+  ttl_seconds: 3600
+  redis:
+    host: "localhost"
+    port: 6379
+    db: 0
+
+# Routing configuration
+routing:
+  strategy: "least_kv_usage"
+  health_check_interval: 10
+  enable_sticky_session: true

@@ -1,0 +1,150 @@
+# Docker Compose for vLLM Ascend Disaggregated Serving
+# 
+# Usage:
+#   docker-compose up -d router
+#   docker-compose up -d prefill
+#   docker-compose up -d decode
+#   docker-compose up -d redis
+#
+# Or start all at once:
+#   docker-compose up -d
+
+version: '3.8'
+
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    command: redis-server --appendonly yes
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  router:
+    image: vllm-ascend-disagg:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ascend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./config_router.yaml:/app/config.yaml:ro
+      - ./models:/models:ro
+    environment:
+      - NODE_ROLE=router
+      - REDIS_URL=redis://redis:6379/0
+    command: >
+      python -m vllm_ascend_disagg.main
+      --config /app/config.yaml
+      --node-role router
+    depends_on:
+      redis:
+        condition: service_healthy
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 0  # Router doesn't need NPU
+
+  prefill:
+    image: vllm-ascend-disagg:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ascend
+    ports:
+      - "8001:8001"
+    volumes:
+      - ./config_prefill_node.yaml:/app/config.yaml:ro
+      - ./models:/models:ro
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro
+    environment:
+      - NODE_ROLE=prefill
+      - ASCEND_VISIBLE_DEVICES=0,1,2,3
+      - ASCEND_RT_VISIBLE_DEVICES=0,1,2,3
+    command: >
+      python -m vllm_ascend_disagg.main
+      --config /app/config.yaml
+      --node-role prefill
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 4
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8001/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  decode:
+    image: vllm-ascend-disagg:latest
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.ascend
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./config_decode_node.yaml:/app/config.yaml:ro
+      - ./models:/models:ro
+      - /usr/local/Ascend/driver:/usr/local/Ascend/driver:ro
+      - /usr/local/Ascend/firmware:/usr/local/Ascend/firmware:ro
+    environment:
+      - NODE_ROLE=decode
+      - ASCEND_VISIBLE_DEVICES=0,1,2,3
+      - ASCEND_RT_VISIBLE_DEVICES=0,1,2,3
+    command: >
+      python -m vllm_ascend_disagg.main
+      --config /app/config.yaml
+      --node-role decode
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: ascend
+              count: 4
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Prometheus for metrics
+  prometheus:
+    image: prom/prometheus:latest
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--web.console.libraries=/usr/share/prometheus/console_libraries'
+      - '--web.console.templates=/usr/share/prometheus/consoles'
+
+  # Grafana for dashboards
+  grafana:
+    image: grafana/grafana:latest
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin
+    depends_on:
+      - prometheus
+
+volumes:
+  redis_data:
+  prometheus_data:
+  grafana_data:

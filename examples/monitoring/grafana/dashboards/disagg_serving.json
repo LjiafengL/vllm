@@ -1,0 +1,72 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "vLLM Ascend Disaggregated Serving",
+    "tags": ["vllm", "ascend", "disaggregated"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Request Rate",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "rate(vllm_requests_total[1m])",
+            "legendFormat": "{{node_role}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 0}
+      },
+      {
+        "id": 2,
+        "title": "Latency (P99)",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "histogram_quantile(0.99, rate(vllm_request_latency_seconds_bucket[1m]))",
+            "legendFormat": "{{node_role}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 0}
+      },
+      {
+        "id": 3,
+        "title": "KV Cache Usage",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "vllm_kv_cache_usage_bytes",
+            "legendFormat": "{{node_id}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 0, "y": 8}
+      },
+      {
+        "id": 4,
+        "title": "Active Sessions",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "vllm_active_sessions",
+            "legendFormat": "Active Sessions"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 12, "x": 12, "y": 8}
+      },
+      {
+        "id": 5,
+        "title": "NPU Utilization",
+        "type": "graph",
+        "targets": [
+          {
+            "expr": "vllm_npu_utilization_percent",
+            "legendFormat": "{{node_id}} - NPU {{npu_id}}"
+          }
+        ],
+        "gridPos": {"h": 8, "w": 24, "x": 0, "y": 16}
+      }
+    ],
+    "time": {"from": "now-1h", "to": "now"},
+    "refresh": "10s"
+  }
+}

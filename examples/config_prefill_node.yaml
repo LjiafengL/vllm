@@ -1,0 +1,36 @@
+# Example configuration for PREFILL-only node
+
+server:
+  host: "0.0.0.0"
+  port: 8001
+  workers: 1
+
+node_role: "prefill"
+
+model: "meta-llama/Llama-2-70b-hf"
+tensor_parallel_size: 4  # Use 4 NPUs for tensor parallelism
+dtype: "fp16"
+
+prefill:
+  nodes:
+    - node_id: "prefill-1"
+      ip: "192.168.1.10"
+      port: 8001
+      npu_devices: [0, 1, 2, 3]
+      max_kv_cache_gb: 128
+      max_batch_size: 64
+      max_num_batched_tokens: 8192  # Support long contexts
+
+kv_transfer:
+  backend: "hccp"
+  async_transfer: true
+  enable_quantization: true
+  quant_bits: 8
+  hccp:
+    group_size: 8
+    buffer_size_gb: 64
+
+# Minimal session config (node doesn't manage sessions)
+session:
+  backend: "memory"
+  ttl_seconds: 3600

@@ -188,3 +188,167 @@ If you use vLLM for your research, please cite our [paper](https://arxiv.org/abs
 ## Media Kit
 
 - If you wish to use vLLM's logo, please refer to [our media kit repo](https://github.com/vllm-project/media-kit)
+
+# vLLM Ascend Disaggregated Serving
+
+A disaggregated inference server for Huawei Ascend NPU, supporting prefill-decode separation similar to NVIDIA Dynamo.
+
+## Features
+
+- **Prefill-Decode Disaggregation**: Separate compute-bound prefill and memory-bound decode phases
+- **Session Management**: Request ID-based routing for multi-turn conversations
+- **KV Cache Transfer**: Optimized transfer using Ascend HCCP or RDMA
+- **Quantization**: 4-bit/8-bit KV cache quantization for reduced bandwidth
+- **Flexible Deployment**: Support for router-only, prefill-only, decode-only, or hybrid modes
+
+## Architecture
+
+```
+┌─────────────┐     ┌──────────────┐     ┌─────────────┐
+│   Client    │────▶│    Router    │────▶│   Prefill   │
+│             │     │   (API GW)   │     │    Node     │
+└─────────────┘     └──────────────┘     └──────┬──────┘
+     │                    │                     │
+     │                    │              KV Cache
+     │                    │                     │
+     │                    │                     ▼
+     │                    │              ┌─────────────┐
+     │                    │              │   Decode    │
+     │                    └─────────────▶│    Node     │
+     │                                   └──────┬──────┘
+     │                                          │
+     └──────────────────────────────────────────┘
+                        Response
+```
+
+## Installation
+
+```bash
+# Install dependencies
+pip install vllm==0.13.0 vllm-ascend==0.13.0
+
+# Install this package
+pip install -e .
+```
+
+## Quick Start
+
+### 1. Hybrid Mode (Single Node Testing)
+
+```bash
+# Run with default hybrid configuration
+python -m vllm_ascend_disagg.api.router examples/config_hybrid.yaml
+```
+
+### 2. Multi-Node Deployment
+
+**Router Node:**
+```bash
+python -m vllm_ascend_disagg.api.router examples/config_router.yaml
+```
+
+**Prefill Node:**
+```bash
+python -m vllm_ascend_disagg.api.router examples/config_prefill_node.yaml
+```
+
+**Decode Node:**
+```bash
+python -m vllm_ascend_disagg.api.router examples/config_decode_node.yaml
+```
+
+## API Usage
+
+### OpenAI-Compatible API
+
+```python
+import requests
+import uuid
+
+# First request (creates new session)
+response = requests.post("http://localhost:8000/v1/chat/completions", json={
+    "model": "meta-llama/Llama-2-7b-hf",
+    "messages": [{"role": "user", "content": "Hello!"}],
+    "request_id": str(uuid.uuid4()),  # Important for session persistence
+    "stream": True
+})
+
+# Continue with same session
+response = requests.post("http://localhost:8000/v1/chat/completions", json={
+    "model": "meta-llama/Llama-2-7b-hf",
+    "messages": [
+        {"role": "user", "content": "Hello!"},
+        {"role": "assistant", "content": "Hi there!"},
+        {"role": "user", "content": "How are you?"}
+    ],
+    "request_id": same_request_id,  # Same ID routes to same decode node
+    "stream": True
+})
+```
+
+## Configuration
+
+See `examples/` directory for configuration examples:
+
+- `config_hybrid.yaml`: Single node with both prefill and decode
+- `config_router.yaml`: Router-only node
+- `config_prefill_node.yaml`: Prefill-only worker
+- `config_decode_node.yaml`: Decode-only worker
+
+## Key Components
+
+### Request Router
+- Maintains request_id → node mapping
+- Supports sticky sessions
+- Health checking and load balancing
+
+### Session Manager
+- Session persistence (memory/Redis/etcd)
+- TTL-based expiration
+- Tracks KV cache location
+
+### KV Transfer Engine
+- HCCP (Ascend) or RDMA transfer
+- Async transfer with pipelining
+- 4-bit/8-bit quantization support
+
+### AscendKVConnector
+- vLLM KV Connector V1 interface
+- Scheduler-side: plans KV transfers
+- Worker-side: executes transfers
+
+## Performance Tuning
+
+### For Prefill Nodes
+- Increase `max_num_batched_tokens` for better batching
+- Use TP (Tensor Parallelism) for large models
+- Enable chunked prefill for long contexts
+
+### For Decode Nodes
+- Increase `max_concurrent_reqs` for higher throughput
+- Use smaller batch sizes for lower latency
+- Enable KV cache quantization to reduce memory
+
+### For KV Transfer
+- Use HCCP backend for best performance on Ascend
+- Enable quantization (8-bit recommended)
+- Tune `buffer_size_gb` based on model size
+
+## Troubleshooting
+
+### Session Not Found
+Ensure `request_id` is consistent across requests for the same conversation.
+
+### KV Transfer Timeout
+- Check network connectivity between nodes
+- Increase transfer timeout
+- Verify HCCP/RDMA is properly configured
+
+### Out of Memory
+- Reduce `max_kv_cache_gb` on prefill nodes
+- Enable KV cache quantization
+- Reduce batch sizes
+
+## License
+
+Apache 2.0
